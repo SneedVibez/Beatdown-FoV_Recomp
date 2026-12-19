@@ -22,7 +22,15 @@ This port stands on the work of **[The Bozos](https://github.com/TheBozos)** (bo
 Thanks also to [LemonHaze420/beatdown](https://github.com/LemonHaze420/beatdown), whose reimplementation work on the
 game's formats was the starting point for this project.
 
-Beat Down: Fists of Vengeance is © Capcom / cavia. This project is not affiliated with or endorsed by them.
+### The game
+
+*Beat Down: Fists of Vengeance* was developed by **cavia** and published by **Capcom** (2005). All credit for the game
+itself — its design, code, art, sound and writing — belongs to them. Beat Down: Fists of Vengeance is © Capcom Co., Ltd.
+and © cavia. This project is not affiliated with or endorsed by either company.
+
+**No game code is used in this project.** Nothing here was copied from the game: the repository holds only original
+port code, BozoEngine, and lists of function names and addresses. The game's program and data are read from your own
+disc on your own PC when you build and play, and none of that output is ever part of this repository.
 
 ## Status
 
