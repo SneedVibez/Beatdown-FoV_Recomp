@@ -1,0 +1,15 @@
+scePadRead 0x11a528
+scePadGetState 0x11a5e0
+sceMpegDelete 0x108650
+sceMpegGetPicture 0x108698
+sceMpegReset 0x108738
+sceMcEnd 0x11d6d8
+sceCdReadClock 0x11cf10
+sceMcChdir 0x11e3f0
+sceMcFormat 0x11e530
+sceMcDelete 0x11e600
+sceMcFlush 0x11e720
+sceMcSetFileInfo 0x11e7e0
+sceMcRename 0x11e9b0
+sceMcUnformat 0x11eb10
+sceMcGetEntSpace 0x11ebe0

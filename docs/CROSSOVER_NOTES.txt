@@ -1,0 +1,626 @@
+
+###### capcom
+Shinobido is the big crossover, and its own repo never says so. Beat Down's ELF carries the same RenderWare-style VU1 renderer microcode that Shinobido_WOTN_Recomp has already rewritten as native C++. The variant-entry numbers, program lengths, constant addresses and output buffers match exactly for four of Shinobido's renderer sets: main, characters, and the two UV-transform sets. A fifth, 0x59d290, matches by length and constant addresses. I checked this read-only on game/SLUS_211.50.split. I did not compare every instruction, because Shinobido's ELF is not here, and I do not know which sets Beat Down uses in play.
+
+How each port draws its 3D:
+- **Onimusha:** hooks the game's own draw functions by address and reads its model structures. This is the cleanest match to BozoEngine's intent. VIF/VU1 code translated to C++ remains as a fallback, with no interpreter. The model format is Capcom's own, so the method carries over but the code does not.
+- **Breath of Fire: Dragon Quarter:** hooks sceDmaSend, walks the VIF stream, runs VU1 programs translated to C++ and parses the GIF packets. There is no interpreter, but the 3D is not drawn from game data, despite the README's 'no GS, VU, VIF/GIF' line.
+- **Shinobido:** still walks DMA/VIF and keeps VU1 memory. At each program start it replaces the known RenderWare-style programs with native C++ (skinning, lighting, fog, clipping) and passes object-space triangles plus a matrix to the engine renderer. Compiled VU code and an interpreter remain as fallback. Drawing from the EE functions is still on its to-do list.
+
+Stated completeness: Onimusha is playable start to finish. Shinobido is playable to the ending, on a run with cheats and scripts. Breath of Fire's bot finishes the whole story, but its badge says 'new game' and its Gameplay row is still pending.
+
+Sound: all three compile the disc's IRX modules to C++. Only Onimusha then rewrote them natively, checked as bit-identical. Beat Down already uses the compiled-IRX route, which the engine supports. It shares Sony's SDRDRV and MODHSYN families with these ports, but not their game-specific drivers.
+
+Is the Beat Down trial doing what BozoEngine intends? Not for graphics: it interprets VU1 and rasterises in software.
+
+Suggested route:
+1. Use Shinobido's VU1 recompiler as the checking reference. Its packet-finder rule already finds all 110 of Beat Down's microcode packets.
+2. Port shino_native3d.cpp and its kinds table to Beat Down's addresses.
+3. Move the hook up to RenderWare's EE render functions, as Onimusha does, so that packets are no longer read.
+
+All three repos and BozoEngine are MIT, so keep the copyright notice.
+
+[0] OK: Beat Down contains the same VU1 renderer microcode family that Shinobido's port has already reimplemented natively. Four of Shinobido's five native renderer sets match on every structural number checked, and a further set matches by length and constants.
+   REL: Highest-value result. The skinning, lighting, fog and clipping maths Beat Down needs probably already exists as C++ that the Shinobido repo reports checking against the VU's output. First step: log which microcode address each MSCAL runs under in the existing trial, then check those sets.
+   LIC: Shinobido_WOTN_Recomp: MIT (LICENSE, The Bozos and contributors)
+
+[1] OK: Shinobido is very likely a RenderWare 3 game, though neither its repo nor any of the 20 cloned repos mentions RenderWare.
+   REL: Answers the crossover question: the useful sibling is Shinobido (Acquire), not the two Capcom titles. Worth telling the Bozos, as it would make a shared RenderWare module for the engine plausible.
+   LIC: n/a (observation)
+
+[2] OK: Shinobido draws its 3D by taking over at VU1 program start. It computes whole objects in C++ and gives the engine object-space triangles plus a matrix. It still walks DMA/VIF, keeps VU1 memory and contains an interpreter.
+   REL: This is a working halfway stage between Beat Down's current emulation and the engine's goal, on what looks like the same renderer. It does not fully meet 'no VIF/VU' either, so treat it as a step and not the end state.
+   LIC: MIT
+
+[3] OK: Shinobido's VU1 recompiler should accept Beat Down's executable with little change. Its packet-finding rule locates every microcode packet in Beat Down.
+   REL: Can replace the interpreter in runtime/bd_vu.cpp quickly and give a trusted reference for checking native maths. On its own it is still translated VU1 code fed by VIF, so it is scaffolding and not the native solution.
+   LIC: MIT
+
+[4] OK: Shinobido's native maths module is the main candidate for direct reuse: setup, four-bone skinning, morph, point and spot lights, fog, clipping, environment-map second pass, and UV transform.
+   REL: A port of this file plus new addresses could remove most VU1 work for characters and world. Directional lights are the first gap to check.
+   LIC: MIT
+
+[5] OK: Onimusha draws models natively from the game's own structures by overriding draw functions by address. Translated VU1 programs remain only as fallback, and there is no VU interpreter.
+   REL: Best model for the end state: for Beat Down the equivalent hook is RenderWare's per-object render callbacks on the EE, reading geometry, bone matrices, material and lights directly. The struct-reading code is specific to Capcom's Md_* format and is not reusable.
+   LIC: MIT
+
+[6] OK: Breath of Fire: Dragon Quarter still follows the VIF stream and runs VU1 programs, translated to C++ rather than interpreted. The models are not drawn from game data.
+   REL: Shows that the Bozos ship a translated-VU1 stage, so Beat Down could do so temporarily. Reusable ideas: render-to-texture shadows through Material::target/source (docs/RECOMP_NOTES.md:126-131), destination-alpha handling, and a separate drawing thread (204-220). For Beat Down, Shinobido's recompiler is a better fit than this generator, which relies on named labels and an explicit code range.
+   LIC: MIT
+
+[7] OK: Sound: all three ports compile the disc's IRX modules offline to C++ on BozoEngine's native IRX host. Only Onimusha went further and rewrote all five modules by hand.
+   REL: Beat Down's sound approach already matches the engine's accepted method, so no redesign is needed there. Hand-written drivers are optional polish.
+   LIC: MIT
+
+[8] OK: Sound middleware overlap is limited to Sony's standard modules. The Capcom sound driver in the two Capcom games is not in Beat Down.
+   REL: Onimusha's oni_modhsyn.cpp is a useful reading reference for the synthesizer but will not drop in: addresses differ and the module version must be checked. Steambot is the closest sound-module match.
+   LIC: MIT (Onimusha, Breath of Fire); check Steambot's LICENSE before reuse
+
+[9] OK: Sharing Capcom as publisher gives no useful code overlap with Onimusha or Breath of Fire.
+   REL: Do not spend time mining the Capcom ports for shared libraries; take method from them and code from Shinobido.
+   LIC: n/a
+
+[10] OK: The Beat Down trial's graphics path does not follow BozoEngine's intent. The engine version already in the project has the renderer features needed to change that.
+   REL: Direct answer to the user's second question for graphics: the trial is useful as a reference picture and test oracle, but the renderer must be replaced.
+   LIC: BozoEngine: MIT (BozoEngine/LICENSE)
+
+[11] OK: The most reusable method in these ports is 'compare mode': draw natively and by the old path from the same state, and diff the results field by field before switching the default.
+   REL: Beat Down's existing software GS and VU can serve as the oracle for this, so the trial work is not wasted. Start with a SHINO_VU_JUMPS-style survey of which sets and variants Beat Down runs.
+   LIC: MIT
+
+###### fighters
+Read-only review; nothing was built or run, so playability statements are the repos' own claims. All four repos are MIT.
+
+**No shared graphics middleware.** None of the four is a RenderWare, cavia or Capcom game by anything in the repo text. The only exact overlap is in sound: SCT2 uses the same three Sony module names as Beat Down, and SC3/FFOP use SDRDRV. Beat Down needs its own RenderWare hook layer.
+
+**How 3D is drawn, strictest first:**
+- **TMB and SC3:** no GS, VIF or VU1 at run time. They override draw functions by address, use offline mesh packs and hand-written C++ for the VU programs. A few SC3 routines are still unwritten.
+- **FFOP:** overrides two mesh calls, reads the game's mesh packet only as data, and does the VU1 maths in hand-written C++. Its RECOMP_NOTES.md still describes the old emulated build; the code does not match that.
+- **SCT2:** still plays the DMA chain, VIF1, VU1 memory and GIF packets every frame. VU1 microcode is translated to C++ at build time and primitives go to the engine's OpenGL renderer. Its README says "nothing emulated", but structurally it is packet replay.
+
+**What this says about the Beat Down trial:** its sound path already follows TheBozos' normal method. Its graphics path does not: interpreted VU1 and a software GS go further into emulation than any of these four.
+
+**Suggested route:**
+1. Use SCT2's GS-register-to-Material code to replace the software rasteriser with the native renderer.
+2. Adapt SCT2's VU lifter to replace the interpreter. It assumes one fixed microcode image, while Beat Down re-uploads microcode constantly (829,466 uploads in one 435 s run), so it needs per-image selection and possibly extra opcodes.
+3. Move to FFOP-style hooks on RenderWare's draw calls, one pipeline at a time, keeping the trial's emulated path only as a checker, as TMB did.
+
+Steps 1 and 2 are a midpoint comparable to SCT2. Only step 3 meets the "no emulation" intent as SC3 and TMB apply it.
+
+[0] OK: Soulcalibur III: no GS/VIF/VU1 emulation in the port. 3D is drawn by overriding the game's per-part functions by address. Geometry comes from an offline mesh pack, and the VU1 microprogram routines are rewritten by hand in C++.
+   REL: This is the strictest form of what BozoEngine intends, and the closest genre match (3D fighter, skinned characters, weapons, stage). Its mesh hooks are SC3-specific and cannot be copied to a RenderWare game. The method can: hook the per-atomic or per-part call, read matrices, lights and material from EE memory, re-do each VU routine, keep the game's own draw order.
+   LIC: MIT (LICENSE). bozo/port/third_party holds stb_truetype (public domain, stated in its header) and bcdec, which have their own terms.
+
+[1] OK: Fighting for One Piece: 3D is drawn by overriding two mesh calls by address. The game's mesh packet is still walked for its VIF UNPACKs, but only as a data format; each VU1 program's arithmetic is hand-written C++ and there is no VU interpreter.
+   REL: Best small template for Beat Down's native renderer: about 1,400 lines cover rigid, skinned and textures. walkMesh plus a per-program function is the natural shape for RenderWare too, because RpSkin data also reaches VU1 as UNPACKed batches with bone indices and weights. walkMeshPacket would need REF/CALL/NEXT tags, V4-5 and masked unpacks, and TOPS double-buffering added.
+   LIC: MIT (LICENSE)
+
+[2] OK: Smash Court Tennis Pro Tournament 2: this port DOES play the frame's DMA chain, VIF1 codes, VU1 memory and GIF packets at run time. VU1 microcode is mechanically translated to C++ at build time rather than interpreted, and GS primitives become engine Renderer::draw calls rather than software rasterisation.
+   REL: Most important precedent of the four. TheBozos ship this under their 'no emulation' banner, though it is structurally close to Beat Down's current trial (DMA walk + VIF + VU1 + GIF), minus the interpreter and the software GS. It is the shortest step from the trial: swap bd_gs.cpp's pixel drawing for Renderer::draw and bd_vu.cpp's interpreter for lifted code. By the SC3/TMB standard it is still packet replay, so treat it as a midpoint, not the destination.
+   LIC: MIT (LICENSE)
+
+[3] OK: The SCT2 VU lifter (tools/sct2_vu0_lift.py, 877 lines, standard-library Python) is the most directly reusable tool here. It translates a VU0 or VU1 microcode image into C++, including pipeline, flag and Q timing, XGKICK callbacks and a faster variant for known entry points.
+   REL: Beat Down uploads microcode continually: r.log:98-99 in beatdown_recomp records 829,466 MPG codes, 4,186,144 VU1 programs and 6.92 billion VU instructions in one 435 s run. So the lifter would need: one C++ program per distinct image, selection by image hash or MPG source address, the missing ops if RenderWare's code uses them (the trial's bd_vu.cpp:427-452 implements them; whether the game runs them is unmeasured), and new ENTRIES/JUMPS tables.
+   LIC: MIT (LICENSE)
+
+[4] REFUTED: SCT2's GS-state mapping is reusable almost as is: GS register writes to bozo::render::Material, primitive assembly, and a GS-memory texture store that can be read back in another pixel format.
+   REL: Could replace the rasteriser in runtime/bd_gs.cpp with native OpenGL quickly, before any RenderWare-level hooks exist. It would also give a reference picture to compare later native hooks against.
+   LIC: MIT (LICENSE)
+   WHY: The mapping code exists and the listed gaps are real, but 'reusable almost as is' is not supported. write() at sct2_2d.cpp:282-308 has no case for SCISSOR (0x40/41), FOG/FOGCOL, PRMODE/PRMODECONT, TEX2, FBA, PABE, COLCLAMP, TRXDIR or local-to-local copies. material() reads only FBMSK from FRAME and never FBP, so off-screen targets would be drawn into the main picture. It also ignores TEST.DATE. The texture store handles CT32, CT24, T8, T8H, T4, T4HL and T4HH with CT32 palettes only, and reports 16-bit formats as 'not decoded' (sct2_textures.cpp:173-207). The trial's bd_gs.cpp:223-259 and :408-
+
+[5] OK: Twisted Metal: Black went through the same transition Beat Down now faces, and its notes record it stage by stage: interpreter or sandbox VU1, then native VU1 programs, then no VIF1 stream read, then no GIF or VIF read at all. The current code draws objects at the game's hooks from an offline mesh pack.
+   REL: This is the migration plan to copy. Keep the trial's software GS/VU1 as a checker only, replace one VU program at a time, compare against its output, then stop reading packets. TMB's hooks themselves do not transfer: README.md:120 and notes :984 say its ELF keeps its own symbols, and it uses its own 'hier' engine.
+   LIC: MIT (LICENSE). BozoEngine is separate, also MIT. LICENSE says bundled third-party components keep their own licences.
+
+[6] OK: TMB has generic analysis tools for studying VU1 programs: a microcode disassembler, a VIF chain reader and a VU1 trace reader.
+   REL: vu_disasm.py can be pointed at microcode images dumped from the Beat Down trial to identify which RenderWare pipelines are in use before writing native versions.
+   LIC: MIT (LICENSE)
+
+[7] OK: Stated completeness: TMB and Fighting for One Piece describe themselves as playable on BozoEngine; SCT2 lists every milestone as working; SC3 says 'in testing, not released yet', checked only with scripted input on this engine.
+   REL: FFOP and SCT2 were written against an older engine than Beat Down's, so their code should need little change, though I did not compile it. SC3 and TMB use newer engines and may call features missing from 0.7.63.
+   LIC: MIT for all four repos
+
+[8] OK: Sound: SC3, FFOP and SCT2 compile the game's own IOP modules from the disc to C++ with BozoEngine's native_irx tools and run them over the engine's native libsd and mixer. TMB instead uses a native reimplementation of the 989SND driver.
+   REL: Beat Down's trial already uses the same approach (beatdown_recomp/irx.sh, runtime/bd_audio.cpp:20-48), so its sound path is in line with TheBozos' accepted method and is not the emulation problem.
+   LIC: MIT for the repo code. The translated modules are derived from the game disc and are not redistributable.
+
+[9] OK: Direct sound-module crossover. SCT2 loads the same three Sony module names as Beat Down (Sound_Device_Library, SPU2_Synthesizer_Module, SE_Sequence_Input_Module). Beat Down's sdr_driver matches the SDRDRV used by SC3 and FFOP by name.
+   REL: Useful reference if Beat Down's sequenced sound misbehaves. SCT2 identifies modules loaded from a memory buffer by reading their .iopmod name (sct2_audio.cpp:37-58), which is sturdier than the trial's match on file size (bd_audio.cpp:14-18).
+   LIC: MIT (LICENSE)
+
+[10] OK: None of the four ports is a RenderWare game, and none shows cavia or Capcom code. There is no shared graphics middleware to lift from them.
+   REL: Beat Down would be the first RenderWare title in this family as far as these repos show, so the RenderWare hook layer must be written new. The user's own D:/Beatdown Project/beatdown/libs/librw is present as a reference for RenderWare structures; its licence was not checked here.
+   LIC: n/a
+
+[11] REFUTED: Movies: FFOP and SC3 replace the player with FFmpeg decoding shown on the renderer; SCT2 answers libmpeg's sceMpegGetPicture natively. No IPU model is used.
+   REL: Beat Down links libipu and its manual.map already names sceMpegGetPicture, sceMpegDelete and sceMpegReset (recomp/manual.map), so SCT2's approach (answering libmpeg calls) is the closest fit if its movies need work.
+   LIC: MIT for the repo code; FFmpeg has its own licence.
+   WHY: Wrong for Fighting for One Piece. ffop_movies.cpp playMovie() calls the game's original player (func_0x1b6528) and then only clears the backdrop. The port installs a picture hook (setMoviePictureHook), re-paces the player's T0 timer and wraps the feed function. So the game's own player keeps running over the engine's native libmpeg (README:130 says 'native libmpeg'), with decoding in BozoEngine's mpeg_ffmpeg.cpp; the player is not replaced. The SC3 part (sc3_movies.cpp:1-4) and the SCT2 part (sct2_movie.cpp:31-32 and :321-322 override sceMpegGetPicture and sceMpegIsEnd) are correct. FFOP's app
+
+###### rpg
+None of the four ports (Steambot, TTA, VP2S, JC2) shares an engine, developer or publisher with Beat Down. A case-insensitive search of all four repos for renderware, rpskin, rwplugin, cavia, capcom, criware, multistream, sofdec, ADX and "beat down" found nothing. Beat Down's own ELF does contain RenderWare strings. So there is no RenderWare renderer here to lift.
+
+What carries over is method, plus Sony sound modules and some tools.
+
+Rendering: the BozoEngine builds of all four draw 3D by hooking the game's draw functions by address, rewriting in C++ the vertex maths of the VU1 programs they need, and submitting triangles to bozo::render. I found no VU1 interpreter or GS in those builds. The trial's bd_gs/bd_vu/VIF1 path is therefore not what these ports do, and it is best kept only as a development reference.
+
+They get geometry in two ways:
+- Steambot reads the model's prebuilt VIF batches from RAM at draw time, as a model format. I think this is the best first template for RenderWare meshes.
+- JC2, TTA and VP2S convert meshes offline from the disc. JC2 is the cleanest template for the final form, because it uses BozoEngine's own mesh pack.
+
+"No packets" is the README wording, but the code has exceptions. JC2 records GS uploads from started DMA and decodes TEX0 pages from them, and reads some GIF packets for the forest map. Steambot reads appended VIF data for material state.
+
+Steambot is the furthest along: its README says the story was played to the ending on the port. JC2 reached the credits with a debug battle cheat and teleports. TTA loads every region but its full campaign run is still pending. VP2S stops around its first battle.
+
+Sound: all four compile the disc's IRX modules offline, and LIBSD calls go to the native mixer. Beat Down's trial already does the same (irx.sh), so its sound approach already matches.
+
+Licence: all four repos and BozoEngine are MIT. VP2S's external/PS2Recomp submodule has its own licence and was not checked out, so I could not check it; its old port/ runner depends on that fork. Nothing was built or run, so completeness claims are the repos' own.
+
+[0] OK: No shared engine: none of the four ports uses RenderWare, and none comes from cavia or Capcom.
+   REL: No RenderWare layer can be copied from these four. A native RenderWare hook layer for Beat Down would be new work as far as this group goes.
+   LIC: n/a
+
+[1] OK: Steambot (a): 3D is drawn by address overrides on the engine's per-primitive-type geometry drivers. The port reads the model's prebuilt VIF batches from EE RAM at draw time and does the VU1 program's transform, skinning and lighting in C++. I found no VU1 interpreter or GS.
+   REL: Closest template for Beat Down's first native step. From general knowledge, not from these repos, RenderWare PS2 atomics also hold prebuilt VIF data per mesh, so the same approach should fit: hook the atomic/skin render callback, parse the instanced data, take the bone matrices the game computed, and submit triangles.
+   LIC: MIT (Steambot_Chronicles_Recomp/LICENSE)
+
+[2] OK: JC2 (a): meshes are converted offline into BozoEngine's mesh pack. At run time hooks on the static and skinned mesh calls build the draws, then run the game's original routine, whose packets go nowhere.
+   REL: Good shape for the final renderer, using an API Beat Down already has. Calling the original after the native draw keeps the game's state correct while one draw family at a time is converted.
+   LIC: MIT (JC2_Recomp/LICENSE; BozoEngine/LICENSE)
+
+[3] OK: JC2's README says no GS is emulated, but the code keeps a partial software view of GS uploads: it records BITBLTBUF transfers from started VIF1/GIF DMA and decodes TEX0 pages from them on the CPU.
+   REL: Useful bridge for Beat Down: mapping a texture page back to its source pixels in RAM supplies textures to the native renderer without emulating GS memory. Hooking RenderWare's raster/texture functions directly would be cleaner and closer to BozoEngine's intent.
+   LIC: MIT
+
+[4] OK: TTA (a): per-shader render functions are overridden by address and draw meshes converted offline, using the game's matrices and skeletons. The game's VIF1 chain is built but never sent.
+   REL: Confirms the pattern of hooking each shader or pipeline's render function. RenderWare likewise has a small set of pipeline callbacks, so the number of hooks should be manageable.
+   LIC: MIT (TLOTR_TTA_Recomp/LICENSE)
+
+[5] OK: TTA is the direct precedent for the trial's situation: it first played through a VU1 sandbox plus GS state machine, then replaced all of that with native draw hooks when it moved to BozoEngine.
+   REL: Answers the user's question by precedent: The Bozos treated a stage like the trial's as temporary and replaced it. The trial's software GS/VU1 is not the BozoEngine approach, though it can serve as a reference picture.
+   LIC: MIT
+
+[6] OK: VP2S (a): models are drawn from the game's object records and offline-converted meshes, and unported VU0 instructions stop the run with an address instead of being emulated.
+   REL: The stop-with-address rule is a good acceptance test for Beat Down's 'no emulation' goal. The way the runtime drawing spec is written down is also worth copying.
+   LIC: MIT for VP2S files; external/PS2Recomp has its own licence, not checked out here. Avoid reusing port/.
+
+[7] OK: (b) Stated completeness: Steambot was played through to the ending on the port; JC2 was played to the credits with debug aids; TTA loads all regions with the full campaign run pending; VP2S is in development around its first battle.
+   REL: Steambot and JC2 are the most proven models to follow. None of this was verified by running the ports.
+   LIC: n/a
+
+[8] OK: (c) Sound: all four compile the disc's IRX modules offline to C++ with BozoEngine's tools/native_irx, with LIBSD calls answered by the engine's native mixer. None reimplements the whole sound driver by hand.
+   REL: Beat Down's sound already follows BozoEngine practice, so the departure from its intent is in graphics, not sound.
+   LIC: MIT
+
+[9] OK: (d) The real overlap is Sony's sound middleware: Beat Down and Steambot both use the SDR driver, the MODHSYN synthesizer and the MODSEIN SE input module.
+   REL: If a Beat Down sound problem lies in these Sony modules, Steambot's runtime/sbc_audio.cpp is the place to compare. SCARAB and Xpec have no counterpart in these four repos.
+   LIC: MIT
+
+[10] OK: (e) Steambot and JC2 show how to play movies natively, which Beat Down's trial currently skips.
+   REL: Likely a small, self-contained native improvement, if Beat Down's player uses Sony's libmpeg. That was not checked.
+   LIC: MIT; the FFmpeg that TTA's executables link is LGPL-2.1-or-later (TTA README, final section)
+
+[11] OK: (e) Offline analysis tools can be reused to read Beat Down's VU1 microcode and check native draws, without shipping any interpreter.
+   REL: Suggested workflow: use the trial's interpreter as a recorder and oracle, disassemble RenderWare's static and skin programs, rewrite them natively, compare vertices, then remove bd_gs/bd_vu/VIF1 from the shipped build.
+   LIC: MIT
+
+[12] OK: (d) No same-genre help: none of the four is a brawler, so nothing game-specific such as combat, crowds or AI carries over.
+   REL: Look to the other repos in the group, such as Onimusha for Capcom, for publisher or genre overlap. They were outside this task.
+   LIC: n/a
+
+###### others
+SCOPE: static reading only. Nothing was built or run, so the status lines below are each repo's own claims unless a code line is cited. Repo paths are relative to a local folder holding checkouts of those repos.
+
+CROSSOVER
+- None of the nine repos uses RenderWare, and none is a cavia or Capcom title. A case-insensitive grep for renderware, rpskin, rwplugin, cavia, capcom, multistream, criware and cri/adx found only EyeToy's Sony MultiStream, FFmpeg's ADX decoder options in Champions of Norrath's build kit, and a girl's name in a translation file.
+- The real overlap is method, plus some sound modules. Dark Cloud compiles Sony's MODHSYN, which Beat Down also ships. SDRDRV is shared by most of them.
+- Three of these ports inherit their VU1 code from Breath_Of_Fire_Dragon_Quarter / Onimusha (both Capcom games). Those repos are outside my list.
+
+HOW THE PORTS DRAW 3D: 'native' covers three tiers here
+1. Functions hooked, game data structures read, VU1 runs nothing: Dark Cloud and Champions of Norrath (CoN). This matches the stated engine intent. CoN still decodes the VIF-formatted mesh packets stored in its model files, once per model, as a file format.
+2. VIF1/GIF chain still parsed, with each VU1 program answered by handwritten C++: EyeToy, and Amplitude by default. Amplitude still compiles in a VU1 interpreter as fallback.
+3. VIF1/GIF chain parsed, VU1 microcode translated to C++ at build time and run on a 16 KB VU1 memory: Call of Duty, MotoGP 4, Yu-Gi-Oh. GIF register writes are followed and each primitive goes to the engine's OpenGL renderer.
+
+In every tier the final pixels come from BozoEngine's renderer. None of the PS2 ports here has a software GS rasteriser. Ninja is a PS1 game and only its reference spike has one.
+
+WHERE BEAT DOWN STANDS
+The trial sits below tier 3: it has a software GS and an interpreted VU1. So the answer to the user's second question is no, the trial as it stands does not meet the intent.
+
+SUGGESTED ROUTE
+- Target tier 1, using CoN's character and world code as the model. It is the closest structural match I found for skinned characters held in pre-built VIF packets. Whether Beat Down's RenderWare geometry is laid out that way must be checked in its own executable; I did not check it.
+- Tier 3 is a quick intermediate step that removes the interpreter and software rasteriser, but Dark Cloud's notes record a team rule against reading GIF/VIF packets at all.
+- Keep the current software path as a reference to compare against while replacing it, as Amplitude did.
+
+LICENCE: all eight game repos carry an MIT LICENSE ('The Bozos (boubou666, Arzaroth) and contributors'). Recomp_Tools has no top-level LICENSE; only its new-port template contains an MIT text. CoN credits GPL-3.0 PS2Recomp for its first bring-up, so check provenance before copying from it.
+
+[0] OK: Champions of Norrath is the best structural model for Beat Down: skinned characters are drawn by hooking the game's model functions, decoding each mesh once and skinning on the CPU, with no VU1 execution.
+   REL: This is the pattern to follow if Beat Down's RenderWare skinned geometry is also stored as pre-built VIF packets: hook the atomic/skin render function, decode once, take bone matrices and camera from the game, draw natively. That storage layout is an assumption not checked here. CoN's packet layout is Snowblind-specific, so the method and the generic parts (VIF walker, skinning loop, renderer submission) transfer, not the offsets.
+   LIC: MIT (ChampionsOfNorrath_Recomp/LICENSE). README.md:233 credits GPL-3.0 PS2Recomp for the port's first bring-up, so check provenance of anything copied.
+
+[1] OK: Champions of Norrath draws the world the same way: stored level packets are decoded once into cached meshes and drawn with the game's camera matrix.
+   REL: Covers the second half of Beat Down's drawing (streets and interiors) and character shadows with the same technique.
+   LIC: MIT
+
+[2] OK: Champions of Norrath calls itself bring-up and not released. The route to Act II was driven by scripts with cheats, not played by hand.
+   REL: Same engine version, so its renderer calls should match the trial's engine copy. It is proof of method, not of a finished game.
+   LIC: MIT
+
+[3] OK: Dark Cloud is the strictest 'no emulation' example: it draws from the game's own model structures and VU1 runs no microcode.
+   REL: This is the standard the engine's authors appear to hold for a port. For Beat Down it means reading RenderWare's atomics, geometry, materials and rasters rather than the display list.
+   LIC: MIT (DC_Recomp/LICENSE)
+
+[4] OK: Dark Cloud's notes record a team rule stricter than 'no emulator': no reading of GIF or VIF packets at all, and no GS-memory texture unswizzling at run time. Other ports in the same organisation do not follow it.
+   REL: The word 'native' needs a decision from the user. Under Dark Cloud's rule Beat Down needs RenderWare-level hooks and textures from RenderWare rasters. Under the looser practice a display-list translator would be acceptable.
+   LIC: n/a (policy)
+
+[5] OK: Dark Cloud learnt that model source data may be freed or reused after the game builds its hardware packets, so the port must copy it at build time.
+   REL: Likely pitfall if Beat Down frees original geometry after RenderWare instances it for the PS2 (not checked). Either hook the instancing step, or decode the instanced packet as Champions of Norrath does.
+   LIC: MIT
+
+[6] OK: Dark Cloud states it is playable and under active gameplay testing, with a scripted run through the whole story but no full hand playthrough.
+   REL: Shows the fully hooked approach can reach the end of a 3D action game, by the repo's own account.
+   LIC: MIT
+
+[7] OK: Dark Cloud compiles the same Sony synthesizer library that Beat Down ships (MODHSYN), along with LIBSD and SDRDRV. Beat Down's trial already uses this approach for sound.
+   REL: Beat Down's sound route is already in line with the team's method and needs no redesign. Dark Cloud is a reference if MODHSYN misbehaves. The XPEC and SCARAB drivers have no counterpart in these nine repos.
+   LIC: MIT for the tooling; the modules themselves come from the player's disc
+
+[8] OK: Every PS2 port here does sound the same way: the disc's own IOP modules are compiled to C++ offline and run on the engine's native host and mixer. None rewrites its sound driver from scratch.
+   REL: Confirms the trial's audio design. If an XPEC or SCARAB module turns out to program the SPU2 directly, Yu-Gi-Oh's rebinding of libspu2 entries is the precedent.
+   LIC: MIT
+
+[9] OK: EyeToy parses the VIF1 and GIF chains but runs no microcode: each VU1 program, including 4-bone skinning, has a handwritten C++ answer recognised by its code.
+   REL: A middle option if hooking RenderWare's render functions proves hard: identify RenderWare's VU1 programs and write a native answer for each. The skin() routine shows how bone addresses can be packed into normals. Beat Down's program count was not measured here.
+   LIC: MIT (EyeToy_Recomp/LICENSE)
+
+[10] OK: EyeToy's README carries an 'early bring-up' badge but describes the game as playable from boot to every mini-game, tested mostly with a simulated camera.
+   REL: No MultiStream string was found in Beat Down's executable split, so this middleware is probably not shared.
+   LIC: MIT
+
+[11] OK: Amplitude migrated in stages from interpreter, to compiled VU1, to native meshes, comparing pictures at each step. It still contains a VU1 interpreter as fallback.
+   REL: A practical migration plan for Beat Down: keep the current software path behind a switch as the reference and replace one draw type at a time. Their warning is useful too: function hooks missed about one pass in 2000 because the runtime can leave an override midway.
+   LIC: MIT (Amplitude_Recomp/LICENSE)
+
+[12] OK: Amplitude states it is playable: whole songs, all arenas and up to four players.
+   REL: No content overlap with Beat Down; value is the staged method only.
+   LIC: MIT
+
+[13] OK: Call of Duty: World at War translates VU1 microcode to C++ at build time but still follows VIF1 commands on a kept VU1 memory and reads GIF register writes.
+   REL: This is the fastest way to remove Beat Down's interpreter and software rasteriser, but it keeps a display-list pipeline. Treat it as an interim step, not the end state the user described.
+   LIC: MIT (Call_Of_Duty_World_At_War_Recomp/LICENSE)
+
+[14] OK: Call of Duty states that every campaign level loads and plays by script with cheats and mission skip, and that it has not been played through by hand.
+   REL: No shared middleware or publisher with Beat Down.
+   LIC: MIT
+
+[15] OK: MotoGP 4 uses the same build-time VU1 translation, with 43 program images, feeding a GIF reader that draws through the engine's renderer.
+   REL: docs/RECOMP_NOTES.md:254-283 is a useful checklist of renderer cases Beat Down will also meet: destination-alpha shadows, render targets, perspective texture coordinates, frame-as-texture effects.
+   LIC: MIT (Moto_GP4_Recomp/LICENSE)
+
+[16] OK: Yu-Gi-Oh The Duelists of the Roses overrides sceDmaSend, walks the chain, and runs one translated VU1 image. The repo reports scripted runs of the whole campaign.
+   REL: docs/RECOMP_NOTES.md:408-428 documents two VU1 translation bugs (late status flags, an E bit in a delay slot) worth knowing if any VU1 translation is done. Publisher is Konami; no shared middleware.
+   LIC: MIT
+
+[17] OK: Ninja: Shadow of Darkness is a PlayStation 1 port and has almost nothing reusable for Beat Down.
+   REL: Developer is Core Design (docs/RECOMP_NOTES.md:63). Its in-game options and cheats pages are only an idea source.
+   LIC: MIT
+
+[18] OK: Recomp_Tools holds team housekeeping scripts, not rendering or recompilation code.
+   REL: new_port.py shows the layout the team expects if Beat Down is to be offered upstream. state_check.py's idea of comparing RAM hashes suits regression checks while the renderer is replaced.
+   LIC: No top-level LICENSE file in the repo; only portkit/template/LICENSE (MIT, for generated ports). Ask before reusing the scripts.
+
+[19] OK: The PCSX2 comparison scripts shipped with two ports give a ready way to check a native renderer against the original picture.
+   REL: Useful as an external reference once Beat Down's software GS is removed. Addresses and routes are game-specific and need changing. PCSX2 would be a test reference only, not part of the port.
+   LIC: MIT
+
+[20] OK: None of the nine repos contains RenderWare handling, so RenderWare hooks for Beat Down would have to be written from scratch as far as this set goes.
+   REL: Direct code crossover must come from the other repos being read separately, notably the Capcom titles Breath of Fire Dragon Quarter and Onimusha, whose VU1 generators are cited as the origin of the Call of Duty, MotoGP 4 and Yu-Gi-Oh ones.
+   LIC: n/a
+
+[21] OK: The Beat Down trial does not currently meet the engine's stated intent; its sound does, its graphics do not.
+   REL: Direct answer to the user's question. bd_gs.cpp, bd_vu.cpp and the DMA/VIF part of bd_devices.cpp are what must be replaced.
+   LIC: BozoEngine is MIT (BozoEngine/LICENSE)
+
+###### hooks
+All of Beat Down's drawing goes through RenderWare's standard device table and a few pipeline node functions, and I have addresses for them. A native renderer can hook about 15 functions. The only non-RenderWare drawing I found is one screen-copy packet (0x2b2ff0) and the movie player (0x3c4390, already skipped). Nothing was edited, built or run except throwaway read-only scan scripts, in C:/Users/shun/AppData/Local/Temp/claude/s/859311061285/scratchpad/rwloc.
+
+How I found them: beatdown.map has no RenderWare names, and the rewrite's reimpl/ and formats/ contain no addresses. The names come from the structure of the binary: its id-to-function table, its pipeline tables and strings such as "PS2All.csl". "Certain" below means the table, string or code settles it. "Inferred" means behaviour matches RenderWare's known layout.
+
+Suggested hook set:
+- **Frame:** 0x266068 begin, 0x266088 end, 0x2660a8 clear, 0x26b8a8 show.
+- **Textures:** 0x27bb28 create, 0x27edd0 lock, 0x27f6a0 unlock, 0x27ffd0 native texture read, 0x27de88 destroy.
+- **States:** 0x278388 and 0x279230.
+- **2D:** 0x28f058, 0x28f0b0, 0x28f110, 0x28f180.
+- **3D:** 0x24a108 (all models and stage sectors), 0x20f0b0 (particles), and the Im3D entry points 0x292a00, 0x292318, 0x2924a8, 0x292aa8.
+- **Post effects:** 0x2b2ff0 replaced by a native frame copy. 0x2b3450 and 0x32adc0 work through the hooks above if render-to-texture is supported.
+
+This removes the software GS, VIF1 and VU1 from the picture. The work moves to the CPU side of the port: skinning, lighting, fog and clipping, because BozoEngine's renderer takes already-lit triangles plus a matrix.
+
+librw (MIT) can feed it as an offline or load-time converter, or as a reference. It is not a drop-in: its PS2 reader works on disc-file layout, only covers known pipeline layouts, and its own drawing path should not be used. The rewrite's own code has no licence file, so copying from it needs the author's permission.
+
+Each address must be added to recomp/overrides.txt and gen/ regenerated, because the generated code calls these functions directly (gen/bd_005.cpp:15456).
+
+Not settled:
+- which pipelines the assets actually use
+- the default atomic and sector pipeline wiring
+- exact field meanings inside the light block
+- whether the blur samples the current or the previous buffer
+
+[0] OK: CERTAIN: the RenderWare PS2 driver's standard-function table is at 0x4ec520 and gives exact addresses for camera, raster and texture operations.
+   REL: This is the exact boundary a native back end replaces. Everything below it is GS/DMA code that never needs to run.
+   LIC: Addresses only; nothing copied from the game
+
+[1] OK: CERTAIN: the public wrappers game code calls are RwCameraBeginUpdate 0x266068, RwCameraEndUpdate 0x266088, RwCameraClear 0x2660a8 and RwCameraShowRaster 0x2660e0. Raster and texture wrappers sit at 0x26b3c0 to 0x26b9c8.
+   REL: Hook these for beginFrame/endFrame and render-target switching. 0x32a000 and 0x32adc0 draw to textures, so begin must check which raster the camera holds.
+   LIC: n/a
+
+[2] OK: CERTAIN: render state set is 0x278388 and get is 0x278e20. A separate PS2-only blend setter at 0x279230 is used by the game's screen effects.
+   REL: Keep a shadow copy of these states and turn them into Bozo's Material. Its gsBlend/blendFix fields can express the 0x64 fixed blend directly (BozoEngine/runtime/include/bozo/render/renderer.h, Material).
+   LIC: BozoEngine: MIT
+
+[3] OK: CERTAIN: all Im2D drawing passes through four functions: line 0x28f058, triangle 0x28f0b0, primitive 0x28f110, indexed primitive 0x28f180.
+   REL: HUD, text, fades and menus are covered by hooking 0x28f110 and 0x28f180 and sending triangles to drawOverlay, or to draw when they depth-test. There is no separate HUD path.
+   LIC: n/a
+
+[4] OK: CERTAIN: every model and stage sector is drawn by one pipeline node, PS2All, whose body is 0x24a108. Particles use a second node, PS2PTank, at 0x20f0b0.
+   REL: Best single 3D hook. Hooking 0x24a108, rather than the atomic callback, keeps the game's own per-object callbacks working. At least 38 game functions write something to a +0x48 field, some of which may be custom render callbacks.
+   LIC: n/a
+
+[5] OK: CERTAIN: the game registers 12 PDS pipelines: skinned 0x11001/0x11002, skinned + material effects 0x11011 to 0x11014, and material effects 0x1100b to 0x11010. The binary also states each vertex layout.
+   REL: These tables tell a converter exactly which attributes each mesh carries, so no VU1 program has to be interpreted.
+   LIC: n/a
+
+[6] OK: Skinning: 0x1f24b8 builds the bone matrices and is called from the skin setup callback 0x1f6378, which then sends them to VU1. The address is certain, the name is inferred.
+   REL: Let the game compute poses, then read the finished bone matrices after 0x1f24b8 and skin on the CPU, or recompute from hierarchy matrices and inverse matrices. Either way VU1 is not needed.
+   LIC: n/a
+
+[7] OK: Lighting: 0x24aef8 gathers the lights for an unskinned atomic and passes each to 0x24a9d8, which appends it to the light block. Certain from code; exact light-block fields not decoded.
+   REL: Bozo's Vertex.rgba is documented as already-lit colour, so the port must compute RenderWare lighting per vertex on the CPU (ambient, directional, point, times material). Reading the light objects is safer than decoding the VU1 block.
+   LIC: n/a
+
+[8] OK: CERTAIN that these are the Im3D calls the game makes: transform 0x292a00, render primitive 0x2924a8, end 0x292aa8. 0x292318 is the fourth, inferred to be render indexed primitive.
+   REL: Small surface: five callers, 36-byte vertices. Hook the three calls and submit world-space triangles.
+   LIC: n/a
+
+[9] OK: The only game code that builds GS packets itself is 0x2b2ff0, a full-screen copy, plus the movie player. This rests on a full scan for direct register use and packet-building instructions, so it is strong but not proof.
+   REL: Replace 0x2b2ff0 with a native frame copy into an auxiliary target. Material.target/source/fromFrame exists for this. Nothing else bypasses RenderWare as far as the scan shows.
+   LIC: BozoEngine: MIT
+
+[10] OK: Post effects: 0x2b3450 is a full-screen blur or ghosting pass and 0x2b2a50 is the crossfade. Both use ordinary Im2D. Addresses and behaviour are certain; which buffer the blur samples is not settled.
+   REL: Im2D hooks must recognise a texture that is really the frame buffer and map it to Bozo's sampleTarget, or to source 8 (previous frame). Otherwise the blur shows as a blank or stale quad.
+   LIC: n/a
+
+[11] OK: Character shadows look like a render-to-texture path: 0x32adc0 draws characters into 128x128 camera textures and 0x32a000 repeatedly re-draws one onto another to soften them. 0x32a920 then draws with Im3D. Purpose inferred, calls certain.
+   REL: The native port needs auxiliary targets from the start, not just a main frame. Bozo has images 1 to 7 and 9 to 15.
+   LIC: beatdown rewrite: no licence file, so reference only
+
+[12] OK: librw can convert this game's PS2 native models to plain triangles. It reads the packed vertex data directly and does not emulate VU1.
+   REL: This is the most useful reuse. The 0x1101x layouts are in the game's own templates (0x4342d0, 0x434358), so adding them is small work if any asset needs them.
+   LIC: librw: MIT, Copyright (c) 2014 aap (beatdown/libs/librw/LICENSE)
+
+[13] OK: The rewrite treats stage worlds as plain, not PS2-native, data. If so, their vertices and triangles can be read straight from game memory without any VIF unpacking.
+   REL: Stage geometry is probably the easiest first milestone: hook 0x24a108 for sectors, read the sector's arrays, draw.
+   LIC: beatdown rewrite: no licence file; its README only says it is published for research and modding. Do not copy its code without permission
+
+[14] OK: librw output fits Bozo's renderer with a thin adapter, but not as it stands.
+   REL: Cleanest design: convert models from the disc into Bozo mesh packs and look them up by the geometry the game draws. mesh_pack.h describes exactly that: converted offline, no packet read at runtime. tools/native_pack supplies VIF walking (ps2.py:27) and pack writers.
+   LIC: librw MIT + BozoEngine MIT (The Bozos, 2026): compatible, keep both notices
+
+[15] OK: Textures can be captured natively at load time. librw already decodes PS2 4-bit and 8-bit swizzled textures with palettes.
+   REL: Hook load or unlock, decode once, key by raster address, and drop the entry at destroy 0x27de88. No GS memory model is needed. The two lock-and-write functions need a re-upload on unlock.
+   LIC: librw: MIT
+
+[16] OK: The trial build is still hardware emulation for graphics, and overriding these functions is supported by the engine but needs regeneration.
+   REL: The honest answer to the user's question is no, not yet for graphics. The route to native is clear: add the addresses above to overrides.txt, register handlers, then retire the three emulation files.
+   LIC: BozoEngine: MIT
+
+###### audit
+Verdict: no. The trial does not meet BozoEngine's no-emulation intent in graphics, and it meets it, or comes close, almost everywhere else.
+
+EMULATED
+- DMA channels 1 and 2, VIF1, GIF and path 3
+- VU1 (an instruction interpreter)
+- GS (a software rasteriser over 4 MB of VRAM)
+- The display read-out
+All of this is our code: runtime/bd_devices.cpp, bd_vu.cpp and bd_gs.cpp, about 1,750 lines. It is connected by a hook we added to the engine (free_host.cpp:501 and 528) and by regen.sh, which removes the engine's native sceDma*/sceGs* answers.
+
+COMPILED LIBRARY WITH NATIVE SERVICES (allowed by README.md:13-14)
+- The disc's sound and streaming modules
+
+NATIVE
+- EE code, kernel and threads, timers, VU0 macro code, libsd and mixer, files, memory card and pad. This is engine code plus small fixes.
+- Two qualifications: the mixer reproduces SPU2 voice behaviour at the libsd API, and the kernel and timers run on a modelled EE clock. Both are the engine's own sanctioned design.
+
+ABSENT
+- Movies are skipped, not native.
+- There is no window, no live audio and no real-time input. Output is screenshots and a WAV.
+- BozoEngine's renderer is linked but never called.
+
+STANDING OF THE TRIAL
+- It is useful as a reference build: a correct picture, RAM traces and sound to compare against. It is not a BozoEngine port.
+- The logged run took 435.4 s for 150.15 s of game time, about 2.9 times slower than real time (r.log).
+
+NEXT STEPS (my inference from the code)
+1. Keep the trial frozen as the reference.
+2. In a separate target, do not compile bd_devices, bd_vu or bd_gs, and drop the deviceHook edit.
+3. Let the engine answer sceDma*/sceGs* again.
+4. Hook RenderWare's draw level and submit to bozo::render::Renderer.
+5. Register Registry::nativeGraphics. The engine then faults on any guarded graphics register access, which gives an objective "no emulation" test.
+
+I ran nothing. Runtime numbers come from the existing logs. Local engine edits were found by comparing seven changed source files with the 0.7.63 release archive, and the whole tree with another local 0.7.63 checkout.
+
+[0] OK: The rule the trial is judged by: no GS, VU, VIF/GIF, DMA controller, IOP machine or SPU2 model. Disc libraries may be compiled to C++ if their SDK calls go to native services.
+   REL: Sets the yardstick. Compiled sound modules are allowed; a VIF/VU1/GS path is explicitly not.
+   LIC: BozoEngine: MIT (BozoEngine/LICENSE, The Bozos)
+
+[1] OK: EE code: NATIVE (static recompilation, no EE interpreter).
+   REL: Fully in line with the engine and reusable unchanged in a native port. The game's own RenderWare, libdma and libgraph code is also recompiled, so it still builds and kicks packets.
+   LIC: None
+
+[2] OK: Kernel and threads: NATIVE (the engine's own kernel), with one local relaxation and one fault-printing addition.
+   REL: Compliant. The stack change is hard-coded for thread 1 in shared engine code; it should become a port option before it goes upstream.
+   LIC: None
+
+[3] OK: Timers and clock: NATIVE at library level, on the engine's modelled EE clock. The game's own use of timer 0 is replaced by an override.
+   REL: Acceptable. The millisecond override is a correct native replacement and worth keeping. The single T0_HOLD write needs a proper override once the catch-all is gone.
+   LIC: None
+
+[4] OK: DMA, VIF1 and GIF: EMULATED, entirely in our code. This is a direct breach.
+   REL: Must not be in a BozoEngine port. Its only legitimate role is as a reference or an offline capture tool.
+   LIC: None
+
+[5] OK: VU1: EMULATED by an instruction interpreter with pipeline timing. Direct breach.
+   REL: The largest piece to replace. A native port reads RenderWare's meshes, matrices and materials before they become VIF data, so these programs never need to run.
+   LIC: None
+
+[6] OK: GS: EMULATED as a software rasteriser with real VRAM layouts. Direct breach. The engine's renderer is linked but never called.
+   REL: This is what has to become calls to bozo::render::Renderer (runtime/include/bozo/render/renderer.h:286-321: beginFrame, draw, drawOverlay, setBackdrop, endFrame), whose header states that a port reads the game's own 3D and 2D data and submits it.
+   LIC: BozoEngine renderer: MIT. bd_gs.cpp carries no licence or origin header; its origin is not established here
+
+[7] OK: The emulation was made possible by removing engine protections: a new device hook runs ahead of the engine's register handling, and the engine's native DMA/GS library answers are stripped from the symbol map.
+   REL: These two things must be undone first. The engine's stock path would have completed the transfers unread, which is the intended native behaviour.
+   LIC: None
+
+[8] OK: The log line '0 unknown' hardware accesses is not evidence of cleanliness: the trial's hook silently swallows registers it does not know.
+   REL: The trial hides gaps that BozoEngine is designed to fail on loudly. Do not quote that figure as a result.
+   LIC: None
+
+[9] OK: VU0 macro mode: NATIVE (translated to inline C++). VU0 microprograms: none were called in the logged runs.
+   REL: No VU0 work is expected. If a microprogram does appear, stock FreeHost faults (free_host.cpp:473 and :479) and a port supplies native code through Registry::vu0Program (port.h:54).
+   LIC: None
+
+[10] OK: Sound and streaming modules: COMPILED LIBRARY WITH NATIVE SERVICES (allowed).
+   REL: This is the sanctioned pattern and can carry over almost unchanged. These libraries still run on a logical IOP clock with cooperative tasks, which the engine defines as a compatibility service (native-irx.md:53-55).
+   LIC: Host and tools: BozoEngine, MIT. The modules and generated C++ come from the disc (Sony, Capcom, Xpec code) and must never be shipped (native-irx.md:40)
+
+[11] OK: The sound host needed a few local engine fixes, all reusable SDK behaviour rather than device models.
+   REL: Good candidates to offer upstream, except the debug print. strtok keeps its position in a function-static variable, which breaks the engine's per-host isolation and reset rule, so it needs fixing first.
+   LIC: None
+
+[12] OK: libsd and mixer: NATIVE at the libsd API, though the mixer deliberately reproduces SPU2 voice behaviour. Output is only a WAV file.
+   REL: Compliant by the engine's own definition; a strict reader could call it a behavioural SPU2 voice model, so describe it precisely. Live playback needs the BOZO_APP layer.
+   LIC: None
+
+[13] OK: Files, memory card and pad: NATIVE.
+   REL: No emulation to remove. Still missing for a playable port: a card folder and live controller input.
+   LIC: None
+
+[14] OK: Movies: ABSENT. They are skipped, neither native nor emulated.
+   REL: An honest status line is 'movies not done'. The native route is to build with FFmpeg and check which sceMpeg calls this game's player needs, or to override the player and use Renderer::setBackdrop.
+   LIC: Engine MIT; FFmpeg is a separate dependency under its own licence (LGPL or GPL depending on build)
+
+[15] OK: The trial is headless: no window, GPU drawing or real-time pacing, and it runs slower than real time.
+   REL: A native port also needs a frame boundary hook. The engine's interpolation, save states and draw-list comparison all work per game frame.
+   LIC: None
+
+[16] OK: The engine has a built-in strict mode that can prove the emulation is gone.
+   REL: Recommended acceptance test: reach gameplay with nativeGraphics registered and no deviceHook. The trial's captures (ref_*.csv, ref_sound.wav, screenshots, BD_TRACE at bd_devices.cpp:320-340) then serve as the comparison reference.
+   LIC: MIT
+
+NATIVE RENDERER (runtime/bd_rw.cpp, bd_rw_texture.cpp, bd_rw_mem.h), as it works and what was learnt writing it
+- Im3D vertex (0x24 bytes): position, colour at +0xc, normal at +0x10, u v at +0x1c. Colour is not after the normal.
+- The driver's count of pictures shown (gp-0x720c) picks the display buffer; the native frame end must raise it. A camera
+  raster used as a texture is always the other buffer (the previous frame): that is the cutscenes' motion blur.
+- TEST's AFAIL 1 (failing texels drawn, without depth) must also hold for textures that are drawn images: character shadows
+  are fainter than the alpha reference.
+- Particle tank (RpPTank), from *(atomic + *(gp-0x7588)): count +4, arrays with strides at +0x54 position, +0x6c size,
+  +0x74 colour, +0x84 angle, constants +0xc0 size, +0xc8 angle, +0xcc colour, +0xe0 texture corners, +0xa8 flags, instance
+  +0x9c (buffers +0x18 and +0x38, drawn one +0xe4, ALPHA +0xb8, TEST +0xc8).
+- A game function called from an override can be made to leave halfway at a checkpoint: raise ctx->cycleLimit round the call.
+- tools/match.py pairs the trial's pictures with native ones. BD_LOG_FRAME=N prints the camera textures' draws of frame N.
+
+FIXES AFTER THE FIRST LONG PLAY SESSION
+- Near and far limits: geometry is cut at the camera's near and far distances (cutToView). Without it, scenery past the far
+  limit was painted in the fog's colour over everything (its depth wraps), and walls beside the camera broke open.
+- Motion blur: the copy of the last picture ends half a pixel past the edge; it is laid exactly line on line, or still text smears.
+- Swizzled rasters are stored at least 32 (4-bit) or 16 (8-bit) pixels wide, rows padded on the right.
+- Sticks (bd_sticks.h): the game ignores a stick under 64/127, walks above, runs only at 126.8 and over. PC sticks are reshaped.
+- Tools: BD_PROBE=frame,x,y lists the triangles over a point; BD_HIDE=hex leaves objects, meshes or rasters out; BD_NOCUT=1;
+  BD_TRACK=1 logs figures and the camera each frame; BD_STICK="from:until:lx:ly:rx:ry;..." holds sticks (with --pad-script).
+
+THE PROLOGUE'S CITY (ref/script_city.txt plays it; script_story.txt skips it with START)
+- AFAIL 1 depends on the texel's alpha times the vertex's, not on the texture alone: the towers' vertices fade to alpha 0x22
+  towards the street, under the reference 0x40, and lost a wedge of every such triangle until the failing part was drawn too.
+- A model without baked colours has black vertices (0xff000000, the game's 0x24cc98) whether it is lit or not, not white.
+- The original does these as well: the dotted light seam on the towers' edges, the city lights' change of brightness every
+  second field, the pale column (a reflection in the glass). The city's textures have no mip levels.
+
+SAVING
+- The save hung in sceCdReadClock (0x11cf10: the save's date), which the symbol map had not named, so it ran as recompiled
+  code and waited for an IOP. It is named in recomp/manual.map now, with the last libmc functions (the game calls sceMcFormat).
+  A library function without a name that calls sceSifCallRpc (0x111a28) will hang the same way: look there first.
+- Save mode: event scripts run table 0x5b3360 entry 3 (0x143e70) each frame until it answers 1; task 0x1dcf00, card loop
+  0x1dc1b0, card system 0x1dd370-0x1e1f90. Title: 0x3d6618. One file holds 6 saves of 0x36a78 bytes (0x13a950 lists the blocks).
+- Tests: --card DIR; BD_SAVE_SCREEN=vblank opens the save screen; BD_POKE="vblank:address:value;..." writes words.
+- A hang in a played window now writes [hang] lines to the log after 10 s (waiting address, calls, every thread). BD_HANG=seconds for tests.
+
+PARTICLE TANKS' DEPTH
+- The tank's own TEST holds only the alpha test; 0x20bd20 adds the render state's depth bits at each draw (fire showed through walls).
+  Hit flashes are cut by bodies in the trial too. 0x20c430 and 0x20e1a0 look like other tank draws: no override, never seen reached.
+
+QUIT (the pause menu's QUIT GAME; ref/script_quit.txt does it once, ref/script_quit3.txt three times and plays on)
+- What the game does: the main loop in main (0x1d1810, called by crt0 at 0x100208 and by nothing else) ends when 0x6456bc is
+  set. main then keeps its settings (0x60c700, 0x248 bytes: language, volumes...) in the sound processor's memory (0x1d16d0),
+  the only memory a new program finds as it was left, and calls LoadExecPS2("cdrom0:\<its own file>", 2, {where they are
+  kept, the byte at 0x60c740}) at 0x1d1d6c, the only call of it: the game starts its own program again. Started with
+  arguments, main reads the settings back (0x1d15d0), sets "started again" (gp-0x57e8) and goes to the title menu without
+  the card check, the logos and "press start".
+- Here: LoadExecPS2 (0x118210) is an override that keeps the arguments and the settings and ends the run (ee::EndRun, as a
+  fault does, without a fault). bd_main.cpp then builds the next run in the same process and window: a new FreeHost,
+  Dispatcher, registry and sound host. What lasts the session: the window, the devices, the sound output, the recording.
+  The engine is not changed.
+- The arguments reach the new run through _InitSys (0x117e58), overridden only in a run that has arguments: it writes them
+  into crt0's block (0x600880: argc, 16 argv, 256 bytes), which crt0 has just cleared with the rest of the bss. The
+  console's kernel does that in SetupThread; the engine's SetupThread does not. 0x1d15d0 is an override that puts the kept
+  settings back. The first start still has argc 0 as before (a console gives argv[0]), so its name for itself is empty and
+  its LoadExecPS2 asks for "cdrom0:\": taken as the boot file. Any other file ends the run in a fault that says so.
+- Reset between runs (bd::beginRun, rw::reset, audio::detach): the textures and camera pictures kept by raster address, the
+  counters of the "native:" line, the renderer's clip, the engine's frame counter; the sound host goes before the libraries
+  it uses. The scripted pad, --vblanks, --capture, --frames, BD_POKE, BD_SAVE_SCREEN and BD_STICK count over the whole
+  session (bd::sessionVblanks), so one script plays through a restart. The end-of-run lines are printed for every run.
+- Seen in the engine and left alone: the generated-call cache is per thread and keyed by the table's address, but
+  setFunctions empties it; strtok of the sound host keeps its place in a function static (compiled_libraries.cpp:856).
+- A restart reaches the title menu about 650 vblanks after the quit; the same menu steps as the first start's, 5980 vblanks
+  later, reach the same fight (t/mkquit.py writes such scripts).
+
+LOADING
+- Six "NOW LOADING..." screens from boot to the first fight (boot, new game, before the character select, before each of
+  the two cutscenes, before the fight): 10.3, 5.4, 1.8, 10.3, 10.8 and 7.6 s, 46 s in all, the same within the trial's
+  40-refresh pictures as with PS2 timing. No drive time is in them: the compiled IOP driver reads a whole file at one
+  instant of its clock (useNativeDiscFiles), and the EE never calls sceCdRead (cd.driveTime changes nothing).
+- What a load waits for, file by file (ZenFS on the EE: open 0x34be50, ReadNW 0x34bc20, GetStatus 0x34c5e0, close 0x34c7c0;
+  the game's loaders start a file with 0x29bc40 and poll 0x29c190 once a frame): ReadNW only queues a command. The queue
+  goes to the IOP in ZenAudio_DoWork (0x34dd00, once a frame from the main loop 0x2c3140, RPC 0x91f0), which also brings
+  back every file's and sound's state, at two calls in a row and then not for 100 ms (stamp gp-0x4ac0, GetTimerSystemTime).
+  So a file took 9 or 10 frames from open to close whatever its size, and a load of some 40 files spent nearly half
+  its time there (a file being read in 274 of the 602 frames of the screen before the first cutscene). The rest is the
+  game's own work in steps (0x29ed70 takes 20 entries of a file a frame; up to 66 frames pass between two files) at one
+  frame a refresh: that screen's 602 frames took 618 refreshes.
+- Fix 1 (bd_port.cpp, watchLoads): while a ZenFS file is being read the stamp is cleared at each frame's end, so the
+  commands go every frame: 3 or 4 frames a file. The screens take 6.1, 3.7, 1.1, 7.4, 7.6 and 5.5 s of the game's time
+  (31 s). It changes when things happen after a load, so pictures and sound no longer match the trial's refresh for
+  refresh: BD_LOAD_WAIT=1 keeps the library's pace for such comparisons.
+- Fix 2 (bd_main.cpp, onFrame): a frame that drew the loading text (three routines, 0x2c0ef0, 0x33f810 and 0x32b850, each
+  counts its calls for the blink: gp-0x520c, gp-0x4b64, gp-0x4c2c), nothing in 3D and made no sound is not held to the
+  display's rate.
+  The game computes the same frames; only the wait between them goes. The six screens take 0.03 to 0.25 s each on the
+  PC's clock, 1 s in all (hidden window, --mute). BD_LOAD_PACED=1 holds them again; --ps2-loads sets both switches.
+  A frame with sound in it is always held: the host drops sound made faster than real time.
+- Sound: a sound's start is a command of the same queue, so it lands up to 100 ms late on a PS2 as well, and by another
+  amount when the load before it ended at another time: from the run before fix 1 to the run after, the first
+  cutscene's base track keeps one offset for its 49 s and three other sounds sit -37, -4 and +63 ms differently
+  against it (the queue goes out as often in both: 57 times in 200 refreshes). In real time the first frame after a
+  hurried screen loses a few ms of its sound when a sound is what ended it (the host's leap rule; 3 ms measured).
+- The sound's reserve after a hurried screen: the host gives each frame the sound its own time allows and squeezes or
+  cuts the rest (FreeHost::holdToHostTime); hurried frames take all they are allowed, so the frames after them had no
+  reserve and each one that ended a little early was squeezed: 153 of the first cutscene's 570 frames, by up to 5 %,
+  where the build with held loads gives that sound out sample for sample. bd_main.cpp now waits 50 ms once at the end
+  of a hurried screen when that frame is silent (what a slow frame of a held load used to give): the recorded sound
+  of the two cutscenes and the fight is then the fast run's, sample for sample. A screen ended by a sound gets no wait
+  (it would be heard) and keeps the small squeezes until the next slow frame (after the new game's screen: 63 frames
+  in 1.9 s, 7 samples of 800 at most).
+- Tests: BD_LOADS=1 prints each loading screen (refreshes, frames, frames with a file being read, seconds on the PC's
+  clock); BD_GAPS=1 the frames longer than two refreshes. Not done: files read without the text on screen get fix 1
+  only (the "WHARF" card after the last screen, 3 s with files read behind it, keeps its length); script_mash stays in
+  the wharf's fights for 40000 refreshes, so no later load was measured. The IOP driver starts a read 0.4 to 1.4
+  refreshes after the command (its own tick), left alone.

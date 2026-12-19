@@ -1,0 +1,33 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is CMakeLists.txt's version
+        run: |
+          version=$(sed -nE 's/^project\(BozoEngine VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, CMakeLists.txt version $version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build and test
+        run: |
+          cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/release -j 4
+          ctest --test-dir build/release --output-on-failure
+      - name: Source archive
+        run: tools/release/source_archive.sh "$GITHUB_SHA" "$VERSION" dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "Source: \`BozoEngine-$VERSION.tar.gz\`, SHA-256 \`$(cut -d' ' -f1 dist/BozoEngine-$VERSION.tar.gz.sha256)\`." > dist/notes.md
+          gh release create "$GITHUB_REF_NAME" dist/BozoEngine-$VERSION.tar.gz dist/BozoEngine-$VERSION.tar.gz.sha256 \
+            --title "BozoEngine $VERSION" --notes-file dist/notes.md --generate-notes --verify-tag

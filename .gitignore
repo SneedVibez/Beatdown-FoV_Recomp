@@ -1,0 +1,12 @@
+gen/
+game/
+build/
+*.csv
+*.wav
+*.ppm
+*.log
+ref/
+shots/
+*.ram
+*.png
+build_configure.log
